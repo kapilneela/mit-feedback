@@ -616,7 +616,7 @@ function EditAllocationModal({ faculty, allCourses, allDivisions, onClose, onSav
                     <div>
                       <div className="font-bold truncate text-[11px]">{c.name}</div>
                       <div className={`font-mono text-[10px] ${isAssigned ? 'text-blue-100' : 'text-slate-500'}`}>
-                        {c.code} • {c.credits} Credits
+                        {c.code} • {c.credits} {Number(c.credits) === 1 ? 'Credit' : 'Credits'}
                       </div>
                     </div>
                     {isAssigned && <Check className="w-3.5 h-3.5 shrink-0 mt-0.5 text-white" />}

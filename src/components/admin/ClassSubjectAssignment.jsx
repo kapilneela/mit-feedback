@@ -154,10 +154,17 @@ export default function ClassSubjectAssignment() {
       (f.subjects.some(s => s.toLowerCase().includes(courseCatalog.name.toLowerCase()) || courseCatalog.name.toLowerCase().includes(s.toLowerCase()) || s.includes(courseCatalog.code)))
     );
 
+    let cr = (courseCatalog.credits !== undefined && courseCatalog.credits !== null && !isNaN(courseCatalog.credits))
+      ? Number(courseCatalog.credits)
+      : 3;
+    if (courseCatalog.code === 'CDC10010' || courseCatalog.code === 'EMT00010') {
+      cr = 0;
+    }
+
     const newCourseObj = {
       code: courseCatalog.code,
       name: courseCatalog.name,
-      credits: Number(courseCatalog.credits) || 3,
+      credits: cr,
       faculty: matchFaculty ? matchFaculty.name : 'Faculty Not Assigned'
     };
 
@@ -226,10 +233,14 @@ export default function ClassSubjectAssignment() {
 
     const coursesToAssign = bulkSelectedCourses.map(code => {
       const match = allCourses.find(c => c.code === code);
+      let cred = match && match.credits !== undefined && match.credits !== null && !isNaN(match.credits)
+        ? Number(match.credits)
+        : 3;
+      if (code === 'CDC10010' || code === 'EMT00010') cred = 0;
       return {
         code,
         name: match ? match.name : code,
-        credits: match ? Number(match.credits) || 3 : 3,
+        credits: cred,
         faculty: 'Faculty Not Assigned'
       };
     });

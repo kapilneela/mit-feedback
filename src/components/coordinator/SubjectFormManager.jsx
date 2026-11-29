@@ -192,7 +192,9 @@ export default function SubjectFormManager({
     return {
       code: course.code,
       name: course.name,
-      credits: course.credits || 3,
+      credits: (course.credits !== undefined && course.credits !== null && !isNaN(course.credits))
+        ? Number(course.credits)
+        : (course.code === 'CDC10010' || course.code === 'EMT00010' ? 0 : 3),
       hasCustomCO,
       coTextLength: hasCustomCO ? cfg.courseOutcomes.trim().length : 0,
       questionCount: qCount,

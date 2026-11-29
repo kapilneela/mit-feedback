@@ -172,7 +172,7 @@ export default function StudentDashboard({ student }) {
                 <div className="space-y-1.5 text-xs text-slate-600 mb-4">
                   <div className="flex items-center gap-2">
                     <Award className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Academic Credits: <strong className="text-slate-800">{subj.credits} Credits</strong></span>
+                    <span>Academic Credits: <strong className="text-slate-800">{subj.credits} {Number(subj.credits) === 1 ? 'Credit' : 'Credits'}</strong></span>
                   </div>
                 </div>
 

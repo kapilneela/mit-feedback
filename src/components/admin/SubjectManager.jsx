@@ -23,10 +23,11 @@ export default function SubjectManager({ onOpenOutcomes }) {
       return;
     }
 
+    const parsedCr = parseInt(newCredits, 10);
     const updated = addNewCourse({
       code: newCode.trim().toUpperCase(),
       name: newName.trim(),
-      credits: parseInt(newCredits) || 3
+      credits: !isNaN(parsedCr) ? parsedCr : 3
     });
 
     setCourses(updated);

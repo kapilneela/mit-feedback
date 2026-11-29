@@ -155,16 +155,44 @@ export function getCoursesForDivision(divName, customAllocations = null) {
         );
         facultyName = match ? match.name : (course.faculty || 'Faculty Not Assigned');
       }
+
+      // Canonical credit resolution (guarantee zero credits for CDC10010 & EMT00010)
+      const catalogMatch = COURSES.find(c => c.code === course.code);
+      let courseCredits;
+      if (course.code === 'CDC10010' || course.code === 'EMT00010') {
+        courseCredits = 0;
+      } else if (catalogMatch && catalogMatch.credits !== undefined) {
+        courseCredits = Number(catalogMatch.credits);
+      } else if (course.credits !== undefined && course.credits !== null && !isNaN(course.credits)) {
+        courseCredits = Number(course.credits);
+      } else {
+        courseCredits = 3;
+      }
+
       return {
         code: course.code,
         name: course.name,
-        credits: Number(course.credits) || 3,
+        credits: courseCredits,
         faculty: facultyName
       };
     });
   }
 
-  return getBaseCoursesForDivision(divName, facultyAllocations);
+  const baseCourses = getBaseCoursesForDivision(divName, facultyAllocations);
+  return baseCourses.map(course => {
+    let courseCredits;
+    if (course.code === 'CDC10010' || course.code === 'EMT00010') {
+      courseCredits = 0;
+    } else if (course.credits !== undefined && course.credits !== null && !isNaN(course.credits)) {
+      courseCredits = Number(course.credits);
+    } else {
+      courseCredits = 3;
+    }
+    return {
+      ...course,
+      credits: courseCredits
+    };
+  });
 }
 
 export function getAllDivisionSubjectAssignments() {
@@ -174,9 +202,39 @@ export function getAllDivisionSubjectAssignments() {
 
   ALL_DIVISIONS.forEach(divName => {
     if (stored && Array.isArray(stored[divName])) {
-      result[divName] = stored[divName];
+      result[divName] = stored[divName].map(course => {
+        const catalogMatch = COURSES.find(c => c.code === course.code);
+        let courseCredits;
+        if (course.code === 'CDC10010' || course.code === 'EMT00010') {
+          courseCredits = 0;
+        } else if (catalogMatch && catalogMatch.credits !== undefined) {
+          courseCredits = Number(catalogMatch.credits);
+        } else if (course.credits !== undefined && course.credits !== null && !isNaN(course.credits)) {
+          courseCredits = Number(course.credits);
+        } else {
+          courseCredits = 3;
+        }
+        return {
+          ...course,
+          credits: courseCredits
+        };
+      });
     } else {
-      result[divName] = getBaseCoursesForDivision(divName, facultyAllocations);
+      const base = getBaseCoursesForDivision(divName, facultyAllocations);
+      result[divName] = base.map(course => {
+        let courseCredits;
+        if (course.code === 'CDC10010' || course.code === 'EMT00010') {
+          courseCredits = 0;
+        } else if (course.credits !== undefined && course.credits !== null && !isNaN(course.credits)) {
+          courseCredits = Number(course.credits);
+        } else {
+          courseCredits = 3;
+        }
+        return {
+          ...course,
+          credits: courseCredits
+        };
+      });
     }
   });
 
@@ -1093,7 +1151,9 @@ export function addNewCourse(course) {
         supabase.from('subjects').upsert({
           code: newCourseObj.code,
           name: newCourseObj.name,
-          credits: Number(newCourseObj.credits) || 3
+          credits: (newCourseObj.credits !== undefined && newCourseObj.credits !== null && !isNaN(newCourseObj.credits))
+            ? Number(newCourseObj.credits)
+            : (newCourseObj.code === 'CDC10010' || newCourseObj.code === 'EMT00010' ? 0 : 3)
         }).then(() => {});
 
         supabase.from('portal_settings').upsert({

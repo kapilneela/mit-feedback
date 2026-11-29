@@ -170,7 +170,7 @@ export default function SubjectFeedbackModal({ subject, student, isOpen, onClose
                 {subject.code}
               </span>
               <span className="text-xs text-slate-300 font-medium">
-                {subject.credits} Credits • Division {student.division}
+                {subject.credits} {Number(subject.credits) === 1 ? 'Credit' : 'Credits'} • Division {student.division}
               </span>
             </div>
             <h2 className="text-lg sm:text-xl font-bold leading-tight text-white">
