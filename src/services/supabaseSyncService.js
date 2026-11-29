@@ -15,6 +15,7 @@ const KEY_COURSES = 'mitwpu_courses_v52';
 const KEY_FACULTY = 'mitwpu_faculty_allocations_v80_exact';
 const KEY_STUDENTS = 'mitwpu_students_v2200';
 const KEY_SUBJECT_CONFIGS = 'mitwpu_subject_configs_v1';
+const KEY_DIVISION_SUBJECTS = 'mitwpu_division_subjects_v1';
 const KEY_LAST_SYNC = 'mitwpu_last_supabase_sync_time';
 
 let realtimeChannel = null;
@@ -239,7 +240,16 @@ async function syncPortalSettings(supabase) {
       }
     }
 
-    // F. Apply deletions to local storage immediately if tombstones exist
+    // F. Division Subject Assignments
+    if (settingsMap.has('division_subjects')) {
+      const remoteDivSubjects = settingsMap.get('division_subjects');
+      if (remoteDivSubjects && typeof remoteDivSubjects === 'object') {
+        const localDivSubjects = getLocal(KEY_DIVISION_SUBJECTS, {});
+        setLocal(KEY_DIVISION_SUBJECTS, { ...localDivSubjects, ...remoteDivSubjects });
+      }
+    }
+
+    // G. Apply deletions to local storage immediately if tombstones exist
     if (settingsMap.has('deleted_feedback_ids') || settingsMap.has('all_feedbacks_cleared_at')) {
       const deletedIds = new Set(Array.isArray(settingsMap.get('deleted_feedback_ids')) ? settingsMap.get('deleted_feedback_ids') : []);
       const clearedAtStr = settingsMap.get('all_feedbacks_cleared_at');

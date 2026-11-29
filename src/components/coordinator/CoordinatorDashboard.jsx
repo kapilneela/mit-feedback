@@ -77,7 +77,8 @@ export default function CoordinatorDashboard({ coordinator }) {
   // Augment each student with coordinator's assigned subject submission status
   const coordStudentsWithSubjectStatus = coordinatorStudents.map(s => {
     const coordCourses = s.allCourses.filter(c => isCoordinatorSubject(c.code, c.name, c.faculty, data.coordinator));
-    const effectiveCoordCourse = coordCourses[0] || (data.assignedSubjects?.length > 0 ? { code: data.assignedSubjects[0], name: data.assignedSubjects[0], faculty: data.coordinator.name } : null);
+    const effectiveCoordCourse = coordCourses[0] || null;
+    const isSubjectAssignedToClass = Boolean(effectiveCoordCourse);
     
     const coordSubmitted = s.submittedSubjects.find(sub => isCoordinatorSubject(sub.code, sub.name, sub.faculty, data.coordinator));
     const coordRemaining = s.remainingSubjects.find(rem => isCoordinatorSubject(rem.code, rem.name, rem.faculty, data.coordinator));
@@ -86,6 +87,7 @@ export default function CoordinatorDashboard({ coordinator }) {
     return {
       ...s,
       coordCourse: effectiveCoordCourse,
+      isSubjectAssignedToClass,
       coordSubmitted,
       coordRemaining,
       isCoordSubmitted
@@ -105,13 +107,13 @@ export default function CoordinatorDashboard({ coordinator }) {
 
     let matchesStatus = true;
     if (studentStatusFilter === 'COMPLETED') matchesStatus = s.isCoordSubmitted;
-    else if (studentStatusFilter === 'PENDING') matchesStatus = !s.isCoordSubmitted;
+    else if (studentStatusFilter === 'PENDING') matchesStatus = s.isSubjectAssignedToClass && !s.isCoordSubmitted;
 
     return matchesSearch && matchesDiv && matchesStatus;
   });
 
   const totalSubmittedCount = coordStudentsWithSubjectStatus.filter(s => s.isCoordSubmitted).length;
-  const totalPendingCount = coordStudentsWithSubjectStatus.filter(s => !s.isCoordSubmitted).length;
+  const totalPendingCount = coordStudentsWithSubjectStatus.filter(s => s.isSubjectAssignedToClass && !s.isCoordSubmitted).length;
 
   const totalStudentPages = Math.ceil(filteredCoordinatorStudents.length / studentPageSize) || 1;
   const currentCoordinatorStudents = filteredCoordinatorStudents.slice(
@@ -522,6 +524,10 @@ export default function CoordinatorDashboard({ coordinator }) {
                           <span className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-800 text-xs font-bold px-2.5 py-1 rounded-lg border border-emerald-300">
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                             <span>Submitted</span>
+                          </span>
+                        ) : !s.isSubjectAssignedToClass ? (
+                          <span className="inline-flex items-center gap-1.5 bg-slate-100 text-slate-500 text-xs font-medium px-2.5 py-1 rounded-lg border border-slate-200">
+                            <span>Not Assigned to Class</span>
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 text-xs font-medium px-2.5 py-1 rounded-lg border border-amber-300">

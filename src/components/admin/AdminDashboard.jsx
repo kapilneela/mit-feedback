@@ -22,6 +22,7 @@ import PasswordManager from './PasswordManager';
 import StudentRoster from './StudentRoster';
 import FeedbackManager from './FeedbackManager';
 import SubjectFormManager from '../coordinator/SubjectFormManager';
+import ClassSubjectAssignment from './ClassSubjectAssignment';
 
 export default function AdminDashboard({ onOpenSupabaseSettings }) {
   const [activeTab, setActiveTab] = useState('overview');
@@ -39,6 +40,7 @@ export default function AdminDashboard({ onOpenSupabaseSettings }) {
 
   const tabs = [
     { id: 'overview', label: 'Overview & 32 Divisions', icon: BarChart3 },
+    { id: 'class_subjects', label: 'Assign Subjects to Classes', icon: School },
     { id: 'faculty', label: 'Faculty & Course Coordinators', icon: GraduationCap },
     { id: 'outcomes', label: 'CO & Subject Questions', icon: CheckSquare },
     { id: 'feedback', label: 'Remove & Manage Feedback', icon: Trash2 },
@@ -208,6 +210,7 @@ export default function AdminDashboard({ onOpenSupabaseSettings }) {
         </div>
       )}
 
+      {activeTab === 'class_subjects' && <ClassSubjectAssignment />}
       {activeTab === 'faculty' && <FacultySubjectAssignment />}
       {activeTab === 'outcomes' && (
         <SubjectFormManager 

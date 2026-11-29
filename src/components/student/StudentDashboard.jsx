@@ -42,8 +42,8 @@ export default function StudentDashboard({ student }) {
   };
 
   const completedCount = subjects.filter(s => s.isSubmitted).length;
-  const totalCount = subjects.length || 4;
-  const percentage = Math.round((completedCount / totalCount) * 100);
+  const totalCount = subjects.length;
+  const percentage = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
   return (
     <div className="space-y-6">
@@ -89,7 +89,7 @@ export default function StudentDashboard({ student }) {
             <div className="flex justify-between text-xs font-semibold text-slate-700 mb-1.5">
               <span>Semester / Trimester Feedback Completion</span>
               <span className={percentage === 100 ? 'text-emerald-700 font-bold' : 'text-slate-600'}>
-                {percentage === 100 ? 'All 4 Feedback Forms Completed ✓' : `${totalCount - completedCount} Subject(s) Remaining`}
+                {percentage === 100 ? `All ${totalCount} Feedback Forms Completed ✓` : `${totalCount - completedCount} Subject(s) Remaining`}
               </span>
             </div>
             <div className="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
@@ -108,11 +108,11 @@ export default function StudentDashboard({ student }) {
       <div className="bg-blue-50/80 border border-blue-200 rounded-lg p-4 text-xs text-blue-950 flex items-start gap-3">
         <AlertCircle className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
         <div>
-          <span className="font-bold">Instructions for Students:</span> As per MIT-WPU Academic Regulations, each first-year engineering student must submit individual course and faculty feedback for all <strong>4 enrolled subjects</strong>. Click on any subject card below to open its feedback evaluation form.
+          <span className="font-bold">Instructions for Students:</span> As per MIT-WPU Academic Regulations, each first-year engineering student must submit individual course and faculty feedback for all <strong>{totalCount} enrolled subjects</strong> assigned to your division. Click on any subject card below to open its feedback evaluation form.
         </div>
       </div>
 
-      {/* 4 Subjects Grid */}
+      {/* Subjects Grid */}
       <div>
         <div className="flex items-center justify-between mb-4">
           <div>
@@ -125,8 +125,17 @@ export default function StudentDashboard({ student }) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {subjects.map((subj) => {
+        {subjects.length === 0 ? (
+          <div className="bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center space-y-2">
+            <BookOpen className="w-8 h-8 text-slate-400 mx-auto" />
+            <h4 className="font-bold text-sm text-slate-700">No Subjects Currently Assigned</h4>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              No subjects have been assigned to division {student.division} yet. Please check back later or contact your academic administrator.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {subjects.map((subj) => {
             return (
               <div
                 key={subj.code}
@@ -188,6 +197,7 @@ export default function StudentDashboard({ student }) {
             );
           })}
         </div>
+        )}
       </div>
 
       {/* Evaluation Form Modal */}

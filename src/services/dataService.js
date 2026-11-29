@@ -6,7 +6,7 @@ import {
   COORDINATORS,
   FACULTY_MEMBERS,
   FEEDBACK_QUESTIONS,
-  getCoursesForDivision,
+  getCoursesForDivision as getBaseCoursesForDivision,
   INITIAL_RESPONSES
 } from '../data/initialData';
 import { getSupabase, isSupabaseConnected } from './supabaseClient';
@@ -20,6 +20,7 @@ const KEY_COORDINATORS = 'mitwpu_coordinators_v32';
 const KEY_FACULTY = 'mitwpu_faculty_allocations_v80_exact';
 const KEY_STUDENTS = 'mitwpu_students_v2200';
 const KEY_SUBJECT_CONFIGS = 'mitwpu_subject_configs_v1';
+export const KEY_DIVISION_SUBJECTS = 'mitwpu_division_subjects_v1';
 
 function getStoredItem(key, defaultValue) {
   try {
@@ -136,6 +137,113 @@ export async function unifiedLogin(identifier, password) {
 // Legacy helper for direct role switching in dev
 export async function authenticate(role, identifier, password) {
   return unifiedLogin(identifier, password);
+}
+
+// 2b. Class / Division Subject Assignments
+export function getCoursesForDivision(divName, customAllocations = null) {
+  const allDivisionAssignments = getStoredItem(KEY_DIVISION_SUBJECTS, null);
+  const facultyAllocations = customAllocations || getAllFacultyAllocations();
+
+  if (allDivisionAssignments && Array.isArray(allDivisionAssignments[divName])) {
+    const assigned = allDivisionAssignments[divName];
+    return assigned.map(course => {
+      let facultyName = course.faculty;
+      if (!facultyName || facultyName === 'Faculty Not Assigned' || facultyName === 'To be assigned') {
+        const match = facultyAllocations.find(fa => 
+          (fa.assignedDivisions.includes(divName) || fa.assignedDivisions.includes('All Divisions')) &&
+          (fa.subjects.some(s => s.toLowerCase().includes(course.name.toLowerCase()) || course.name.toLowerCase().includes(s.toLowerCase()) || s.includes(course.code)))
+        );
+        facultyName = match ? match.name : (course.faculty || 'Faculty Not Assigned');
+      }
+      return {
+        code: course.code,
+        name: course.name,
+        credits: Number(course.credits) || 3,
+        faculty: facultyName
+      };
+    });
+  }
+
+  return getBaseCoursesForDivision(divName, facultyAllocations);
+}
+
+export function getAllDivisionSubjectAssignments() {
+  const stored = getStoredItem(KEY_DIVISION_SUBJECTS, null);
+  const result = {};
+  const facultyAllocations = getAllFacultyAllocations();
+
+  ALL_DIVISIONS.forEach(divName => {
+    if (stored && Array.isArray(stored[divName])) {
+      result[divName] = stored[divName];
+    } else {
+      result[divName] = getBaseCoursesForDivision(divName, facultyAllocations);
+    }
+  });
+
+  return result;
+}
+
+export function saveAllDivisionSubjectAssignments(assignments) {
+  setStoredItem(KEY_DIVISION_SUBJECTS, assignments);
+
+  if (isSupabaseConnected()) {
+    try {
+      const supabase = getSupabase();
+      if (supabase) {
+        supabase.from('portal_settings').upsert({
+          key: 'division_subjects',
+          data: assignments,
+          updated_at: new Date().toISOString()
+        }).then(() => {});
+      }
+    } catch (e) {
+      console.warn('Supabase sync division subjects error:', e);
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('mitwpu_supabase_synced', {
+      detail: { timestamp: new Date().toISOString(), type: 'division_subjects' }
+    }));
+  }
+
+  return assignments;
+}
+
+export function updateDivisionSubjects(divName, courses) {
+  const current = getAllDivisionSubjectAssignments();
+  current[divName] = courses;
+  return saveAllDivisionSubjectAssignments(current);
+}
+
+export function bulkAssignSubjectsToDivisions(divNames, courses, mode = 'replace') {
+  const current = getAllDivisionSubjectAssignments();
+  divNames.forEach(div => {
+    if (mode === 'add') {
+      const existing = current[div] || [];
+      const existingCodes = new Set(existing.map(c => c.code));
+      const toAdd = courses.filter(c => !existingCodes.has(c.code));
+      current[div] = [...existing, ...toAdd];
+    } else {
+      current[div] = courses;
+    }
+  });
+  return saveAllDivisionSubjectAssignments(current);
+}
+
+export function resetDivisionSubjects(divName = null) {
+  const current = getAllDivisionSubjectAssignments();
+  const facultyAllocations = getAllFacultyAllocations();
+
+  if (divName) {
+    current[divName] = getBaseCoursesForDivision(divName, facultyAllocations);
+  } else {
+    ALL_DIVISIONS.forEach(div => {
+      current[div] = getBaseCoursesForDivision(div, facultyAllocations);
+    });
+  }
+
+  return saveAllDivisionSubjectAssignments(current);
 }
 
 // 3. Student & Subjects
@@ -426,7 +534,7 @@ export function getCoordinatorDashboardData(coordinatorEmail) {
     
     // Filter to coordinator's subjects in this division
     const coordCourses = divCourses.filter(c => isCoordinatorSubject(c.code, c.name, c.faculty, coord));
-    const effectiveCourses = coordCourses.length > 0 ? coordCourses : (assignedSubjects.length > 0 ? assignedSubjects.map(s => ({ code: s, name: s, faculty: coord.name })) : divCourses.slice(0, 1));
+    const effectiveCourses = coordCourses;
     const totalExpectedSubmissions = divStudents.length * effectiveCourses.length;
 
     // Submissions for this coordinator's subject ONLY
@@ -1127,7 +1235,8 @@ export function getOverallAdminStats() {
   const totalStudents = allStudents.length;
   const totalDivisions = ALL_DIVISIONS.length;
 
-  const totalExpectedFeedbacks = totalStudents * 4;
+  const divStats = getAllDivisionsDetailedStats();
+  const totalExpectedFeedbacks = divStats.reduce((sum, d) => sum + d.expected, 0) || (totalStudents * 4);
   const totalSubmitted = allResponses.length;
   const overallPercentage = totalExpectedFeedbacks > 0 
     ? Math.round((totalSubmitted / totalExpectedFeedbacks) * 100) 
