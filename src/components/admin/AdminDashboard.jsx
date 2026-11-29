@@ -11,7 +11,8 @@ import {
   Download,
   School,
   GraduationCap,
-  Trash2
+  Trash2,
+  CheckSquare
 } from 'lucide-react';
 import { getOverallAdminStats, getAllDivisionsDetailedStats } from '../../services/dataService';
 import FacultySubjectAssignment from './FacultySubjectAssignment';
@@ -20,9 +21,11 @@ import FormBuilder from './FormBuilder';
 import PasswordManager from './PasswordManager';
 import StudentRoster from './StudentRoster';
 import FeedbackManager from './FeedbackManager';
+import SubjectFormManager from '../coordinator/SubjectFormManager';
 
 export default function AdminDashboard({ onOpenSupabaseSettings }) {
   const [activeTab, setActiveTab] = useState('overview');
+  const [selectedOutcomesSubject, setSelectedOutcomesSubject] = useState(null);
   const [syncTick, setSyncTick] = useState(0);
 
   useEffect(() => {
@@ -37,6 +40,7 @@ export default function AdminDashboard({ onOpenSupabaseSettings }) {
   const tabs = [
     { id: 'overview', label: 'Overview & 32 Divisions', icon: BarChart3 },
     { id: 'faculty', label: 'Faculty & Course Coordinators', icon: GraduationCap },
+    { id: 'outcomes', label: 'CO & Subject Questions', icon: CheckSquare },
     { id: 'feedback', label: 'Remove & Manage Feedback', icon: Trash2 },
     { id: 'roster', label: 'Student Directory', icon: Users },
     { id: 'subjects', label: 'Subject Manager', icon: BookOpen },
@@ -205,9 +209,23 @@ export default function AdminDashboard({ onOpenSupabaseSettings }) {
       )}
 
       {activeTab === 'faculty' && <FacultySubjectAssignment />}
+      {activeTab === 'outcomes' && (
+        <SubjectFormManager 
+          isAdmin={true} 
+          initialSubject={selectedOutcomesSubject}
+          onSubjectChange={setSelectedOutcomesSubject}
+        />
+      )}
       {activeTab === 'feedback' && <FeedbackManager />}
       {activeTab === 'roster' && <StudentRoster />}
-      {activeTab === 'subjects' && <SubjectManager />}
+      {activeTab === 'subjects' && (
+        <SubjectManager 
+          onOpenOutcomes={(code) => {
+            setSelectedOutcomesSubject(code);
+            setActiveTab('outcomes');
+          }}
+        />
+      )}
       {activeTab === 'form' && <FormBuilder />}
       {activeTab === 'passwords' && <PasswordManager />}
     </div>

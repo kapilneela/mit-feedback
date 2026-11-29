@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { BookOpen, Plus, Search, Trash2, Check } from 'lucide-react';
+import { BookOpen, Plus, Search, Trash2, Check, Sparkles } from 'lucide-react';
 import { getAllCoursesList, addNewCourse, deleteCourse } from '../../services/dataService';
 
-export default function SubjectManager() {
+export default function SubjectManager({ onOpenOutcomes }) {
   const [courses, setCourses] = useState(getAllCoursesList());
   const [search, setSearch] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -101,6 +101,7 @@ export default function SubjectManager() {
                 <th className="py-3 px-4">Course Code</th>
                 <th className="py-3 px-4">Subject Name</th>
                 <th className="py-3 px-4 text-center">Credits</th>
+                <th className="py-3 px-4 text-center">CO & Questions</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
@@ -118,6 +119,16 @@ export default function SubjectManager() {
                     <span className="bg-slate-100 text-slate-800 px-2 py-0.5 rounded font-mono font-semibold">
                       {c.credits} Cr
                     </span>
+                  </td>
+                  <td className="py-3 px-4 text-center">
+                    <button
+                      onClick={() => onOpenOutcomes && onOpenOutcomes(c.code)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition cursor-pointer"
+                      title="Inspect Course Outcomes and Subject Questions"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>CO & Questions</span>
+                    </button>
                   </td>
                   <td className="py-3 px-4 text-right">
                     <button
