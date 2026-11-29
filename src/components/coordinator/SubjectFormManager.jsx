@@ -211,7 +211,7 @@ export default function SubjectFormManager({ coordinator, assignedSubjects = [] 
               </div>
               <div>
                 <h4 className="font-bold text-sm text-slate-900">
-                  Program & Course Outcomes (CO)
+                  Program Outcomes and Course Outcomes
                 </h4>
                 <p className="text-[11px] text-slate-500">
                   Rendered in the student evaluation modal with mandatory acknowledgment
@@ -240,7 +240,7 @@ export default function SubjectFormManager({ coordinator, assignedSubjects = [] 
           <form onSubmit={handleSaveOutcomes} className="space-y-3">
             <div>
               <label className="block text-xs font-bold text-slate-800 mb-1.5">
-                Course Outcomes Text (CO1 to CO5)
+                Course Outcomes and Program Outcomes
               </label>
               <textarea
                 value={courseOutcomes}
@@ -417,7 +417,7 @@ export default function SubjectFormManager({ coordinator, assignedSubjects = [] 
                 <div className="flex items-center gap-2">
                   <GraduationCap className="w-4 h-4 text-blue-700" />
                   <span className="text-xs font-bold text-slate-900">
-                    Program & Course Outcomes (CO) — {selectedSubject}
+                    Program Outcomes and Course Outcomes — {selectedSubject}
                   </span>
                 </div>
                 <span className="text-[10px] font-bold bg-blue-600 text-white px-2 py-0.5 rounded">

@@ -176,9 +176,6 @@ export default function SubjectFeedbackModal({ subject, student, isOpen, onClose
             <h2 className="text-lg sm:text-xl font-bold leading-tight text-white">
               {subject.name}
             </h2>
-            <p className="text-xs text-slate-300 mt-1">
-              Course Instructor: <span className="font-semibold text-white">{subject.faculty}</span>
-            </p>
           </div>
           <button 
             onClick={onClose}
@@ -217,7 +214,7 @@ export default function SubjectFeedbackModal({ subject, student, isOpen, onClose
                   </div>
                   <div>
                     <h4 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                      <span>Program & Course Outcomes (CO)</span>
+                      <span>Program Outcomes and Course Outcomes</span>
                       <span className="text-[10px] font-mono bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold">
                         {subject.code}
                       </span>
