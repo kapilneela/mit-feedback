@@ -435,57 +435,38 @@ export default function SubjectFormManager({
           </div>
         )}
 
-        {/* Course Selection Pills / Dropdown */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-slate-700 flex items-center gap-1">
-              <Layers className="w-3.5 h-3.5 text-blue-600" />
-              <span>{isAdmin ? 'Select Subject:' : 'Assigned Subject:'}</span>
+        {/* Subject Dropdown Selector */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 border-t border-slate-100">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5 shrink-0">
+              <Layers className="w-4 h-4 text-blue-600" />
+              <span>Select Subject:</span>
             </span>
-            {assignedList.map(item => {
-              const audit = auditList.find(a => a.code === item.code);
-              const isSelected = selectedSubject === item.code;
-              return (
-                <button
-                  key={item.code}
-                  onClick={() => handleSelectSubject(item.code)}
-                  className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition cursor-pointer flex items-center gap-1.5 ${
-                    isSelected
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                      : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-white'
-                  }`}
-                >
-                  <BookOpen className="w-3 h-3" />
-                  <span>{item.label}</span>
-                  {isAdmin && audit && (
-                    <span className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold ml-0.5 ${
-                      isSelected 
-                        ? 'bg-blue-500 text-white' 
-                        : audit.hasCustomCO || audit.questionCount > 0 
-                          ? 'bg-emerald-100 text-emerald-800' 
-                          : 'bg-slate-200 text-slate-600'
-                    }`}>
-                      {audit.hasCustomCO ? 'CO✓' : 'CO'} • {audit.questionCount}Q
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-slate-500 font-medium">Or select course:</span>
             <select
               value={selectedSubject}
               onChange={(e) => handleSelectSubject(e.target.value)}
-              className="text-xs font-semibold px-2.5 py-1.5 border border-slate-300 rounded-lg bg-slate-50 focus:ring-1 focus:ring-blue-600"
+              className="text-xs sm:text-sm font-semibold px-3 py-2 border border-slate-300 rounded-lg bg-slate-50 focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 min-w-[280px] sm:min-w-[400px] cursor-pointer"
             >
-              {allCourses.map(c => (
-                <option key={c.code} value={c.code}>
-                  {c.code} — {c.name}
-                </option>
-              ))}
+              {allCourses.map(c => {
+                const audit = auditList.find(a => a.code === c.code);
+                const tag = audit?.hasCustomCO ? ' [CO✓]' : '';
+                const qTag = audit?.questionCount > 0 ? ` [${audit.questionCount} Qs]` : '';
+                return (
+                  <option key={c.code} value={c.code}>
+                    {c.code} — {c.name}{tag}{qTag}
+                  </option>
+                );
+              })}
             </select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold font-mono bg-blue-100 text-blue-800 px-2.5 py-1 rounded-lg border border-blue-200">
+              {currentCourse.code}
+            </span>
+            <span className="text-xs font-semibold text-slate-700">
+              {currentCourse.name}
+            </span>
           </div>
         </div>
       </div>
