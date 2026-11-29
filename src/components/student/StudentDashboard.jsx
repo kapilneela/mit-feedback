@@ -6,7 +6,6 @@ import {
   ArrowRight, 
   FileText, 
   GraduationCap, 
-  User, 
   Award,
   AlertCircle
 } from 'lucide-react';
@@ -171,10 +170,6 @@ export default function StudentDashboard({ student }) {
                 </h4>
 
                 <div className="space-y-1.5 text-xs text-slate-600 mb-4">
-                  <div className="flex items-center gap-2">
-                    <User className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Faculty Instructor: <strong className="text-slate-800">{subj.faculty}</strong></span>
-                  </div>
                   <div className="flex items-center gap-2">
                     <Award className="w-3.5 h-3.5 text-slate-400" />
                     <span>Academic Credits: <strong className="text-slate-800">{subj.credits} Credits</strong></span>
