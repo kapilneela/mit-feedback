@@ -106,8 +106,8 @@ export default function StudentDashboard({ student }) {
       {/* Instructions callout */}
       <div className="bg-blue-50/80 border border-blue-200 rounded-lg p-4 text-xs text-blue-950 flex items-start gap-3">
         <AlertCircle className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
-        <div>
-          <span className="font-bold">Instructions for Students:</span> As per MIT-WPU Academic Regulations, each first-year engineering student must submit individual course and faculty feedback for all <strong>{totalCount} enrolled subjects</strong> assigned to your division. Click on any subject card below to open its feedback evaluation form.
+        <div className="leading-relaxed">
+          Dear Students, please ensure that you submit the <strong className="font-semibold text-blue-900">End-Course Feedback</strong> mandatorily for successful course completion. Kindly complete it without fail, as the <strong className="font-semibold text-blue-900">hall ticket for the final examination will be generated only after submission of the feedback</strong>. Thank you for your cooperation.
         </div>
       </div>
 
