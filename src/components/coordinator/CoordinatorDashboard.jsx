@@ -22,7 +22,8 @@ import {
   ChevronRight,
   ShieldCheck,
   BookOpen,
-  Sparkles
+  Sparkles,
+  Download
 } from 'lucide-react';
 import { 
   getCoordinatorDashboardData, 
@@ -33,12 +34,15 @@ import {
   getFeedbackQuestions,
   getQuestionInfo
 } from '../../services/dataService';
+import { downloadCoordinatorExcelReport } from '../../services/reportExportService';
 import SubjectFormManager from './SubjectFormManager';
 
 export default function CoordinatorDashboard({ coordinator }) {
   const [data, setData] = useState(null);
   const [viewScope, setViewScope] = useState('students'); // 'students' is default to immediately see student details!
   const [selectedDivisionFilter, setSelectedDivisionFilter] = useState('ALL');
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportMessage, setExportMessage] = useState('');
   
   // Student view states
   const [studentSearch, setStudentSearch] = useState('');
@@ -133,6 +137,22 @@ export default function CoordinatorDashboard({ coordinator }) {
     window.print();
   };
 
+  const handleDownloadExcelReport = async () => {
+    try {
+      setIsExporting(true);
+      setExportMessage('Generating multi-sheet Excel report with individual division sheets and all student responses...');
+      const res = await downloadCoordinatorExcelReport({ coordinator, data });
+      setExportMessage(`Report downloaded: ${res.filename} (${res.totalDivisions} division sheets included)!`);
+      setTimeout(() => setExportMessage(''), 5000);
+    } catch (err) {
+      console.error('Failed to export Excel report:', err);
+      alert('Error generating Excel report: ' + (err.message || 'Unknown error'));
+      setExportMessage('');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const handleExportCSV = () => {
     const rows = [
       ['Division', 'Total Students', 'Expected Subject Submissions', 'Actual Subject Submissions', 'Completion %', 'Student Participation %'],
@@ -198,23 +218,49 @@ export default function CoordinatorDashboard({ coordinator }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={handleDownloadExcelReport}
+              disabled={isExporting}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow-sm transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              title="Download spreadsheet with separate sheets for each division, student details and answers"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-100" />
+              <span>{isExporting ? 'Generating Report...' : 'Download Report (.xlsx)'}</span>
+            </button>
             <button
               onClick={handleExportCSV}
-              className="bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold px-3 py-2 rounded-lg border border-slate-700 transition flex items-center gap-1.5 cursor-pointer"
+              className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold px-3 py-2 rounded-lg border border-slate-700 transition flex items-center gap-1.5 cursor-pointer"
+              title="Download Division Summary CSV"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Export CSV</span>
+              <Download className="w-3.5 h-3.5 text-slate-300" />
+              <span>Summary CSV</span>
             </button>
             <button
               onClick={handlePrint}
               className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3 py-2 rounded-lg shadow-sm transition flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Print Report</span>
+              <span>Print</span>
             </button>
           </div>
         </div>
+
+        {/* Export Notification Banner */}
+        {exportMessage && (
+          <div className="bg-emerald-50 border-t border-b border-emerald-200 px-6 py-2.5 flex items-center justify-between text-xs text-emerald-800 font-semibold animate-in fade-in">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{exportMessage}</span>
+            </div>
+            <button 
+              onClick={() => setExportMessage('')}
+              className="text-emerald-600 hover:text-emerald-900 font-bold px-1.5 py-0.5 rounded cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        )}
 
         {/* 4 Highlighted KPI Cards - Scoped Strictly to Assigned Subject */}
         <div className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-slate-200 bg-slate-50 border-t border-slate-200">
@@ -458,16 +504,27 @@ export default function CoordinatorDashboard({ coordinator }) {
             </div>
           </div>
 
-          {/* Search bar */}
-          <div className="flex items-center gap-2">
-            <Search className="w-4 h-4 text-slate-400" />
-            <input
-              type="text"
-              value={studentSearch}
-              onChange={(e) => { setStudentSearch(e.target.value); setStudentPage(1); }}
-              placeholder="Search student by name, PRN, or course..."
-              className="w-full py-1.5 px-3 border border-slate-300 rounded-lg text-xs bg-slate-50/50 hover:bg-white focus:ring-1 focus:ring-blue-600"
-            />
+          {/* Search bar & Export */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+            <div className="flex-1 flex items-center gap-2">
+              <Search className="w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                value={studentSearch}
+                onChange={(e) => { setStudentSearch(e.target.value); setStudentPage(1); }}
+                placeholder="Search student by name, PRN, or course..."
+                className="w-full py-1.5 px-3 border border-slate-300 rounded-lg text-xs bg-slate-50/50 hover:bg-white focus:ring-1 focus:ring-blue-600"
+              />
+            </div>
+            <button
+              onClick={handleDownloadExcelReport}
+              disabled={isExporting}
+              className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold px-3 py-1.5 rounded-lg text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 disabled:opacity-50"
+              title="Download Excel spreadsheet with separate sheet for each division and all student responses"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+              <span>{isExporting ? 'Exporting...' : 'Download Report (.xlsx)'}</span>
+            </button>
           </div>
 
           {/* Table */}

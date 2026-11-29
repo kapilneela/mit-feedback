@@ -11,6 +11,8 @@ import {
 } from '../data/initialData';
 import { getSupabase, isSupabaseConnected } from './supabaseClient';
 
+export { ALL_DIVISIONS };
+
 // Local storage keys (bumped to v2200 to load all 2,201 students, 52 courses, and 80 faculty)
 const KEY_PASSWORDS = 'mitwpu_auth_passwords_v2';
 const KEY_RESPONSES = 'mitwpu_feedback_responses_v2'; // fresh key to ensure 0 dummy data!
