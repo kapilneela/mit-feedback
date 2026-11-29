@@ -199,7 +199,7 @@ export default function SubjectFeedbackModal({ subject, student, isOpen, onClose
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-6 max-h-[75vh] overflow-y-auto">
-            {/* Course Outcomes / Course Objectives Container with Mandatory Confirmation */}
+            {/* Course Objectives / Course Outcomes Container with Mandatory Confirmation */}
             <div className={`rounded-xl border-2 transition-all shadow-xs p-4 sm:p-5 ${
               hasReadCO 
                 ? 'bg-blue-50/70 border-blue-400' 
@@ -214,7 +214,7 @@ export default function SubjectFeedbackModal({ subject, student, isOpen, onClose
                   </div>
                   <div>
                     <h4 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                      <span>Course Outcomes and Course Objectives</span>
+                      <span>Course Objectives and Course Outcomes</span>
                       <span className="text-[10px] font-mono bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold">
                         {subject.code}
                       </span>

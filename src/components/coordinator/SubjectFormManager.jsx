@@ -235,7 +235,7 @@ export default function SubjectFormManager({
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 {isAdmin 
-                  ? 'Audit and manage Course Outcomes, Course Objectives, and faculty-added custom questions for all subjects in the curriculum.'
+                  ? 'Audit and manage Course Objectives, Course Outcomes, and faculty-added custom questions for all subjects in the curriculum.'
                   : 'Define the mandatory Program/Course Outcomes students must review, and configure customized subject-specific evaluation questions.'}
               </p>
             </div>
@@ -473,7 +473,7 @@ export default function SubjectFormManager({
 
       {/* Grid: Left = Course Outcomes Editor; Right = Subject Questions */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* SECTION 1: COURSE OUTCOMES AND COURSE OBJECTIVES */}
+        {/* SECTION 1: COURSE OBJECTIVES AND COURSE OUTCOMES */}
         <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-5 space-y-4">
           <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
@@ -482,7 +482,7 @@ export default function SubjectFormManager({
               </div>
               <div>
                 <h4 className="font-bold text-sm text-slate-900">
-                  Course Outcomes and Course Objectives
+                  Course Objectives and Course Outcomes
                 </h4>
                 <p className="text-[11px] text-slate-500">
                   Rendered in the student evaluation modal with mandatory acknowledgment
@@ -535,7 +535,7 @@ export default function SubjectFormManager({
           <form onSubmit={handleSaveOutcomes} className="space-y-3">
             <div>
               <label className="block text-xs font-bold text-slate-800 mb-1.5">
-                Course Outcomes and Course Objectives
+                Course Objectives and Course Outcomes
               </label>
               <textarea
                 value={courseOutcomes}
@@ -712,7 +712,7 @@ export default function SubjectFormManager({
                 <div className="flex items-center gap-2">
                   <GraduationCap className="w-4 h-4 text-blue-700" />
                   <span className="text-xs font-bold text-slate-900">
-                    Course Outcomes and Course Objectives — {selectedSubject}
+                    Course Objectives and Course Outcomes — {selectedSubject}
                   </span>
                 </div>
                 <span className="text-[10px] font-bold bg-blue-600 text-white px-2 py-0.5 rounded">
