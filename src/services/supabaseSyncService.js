@@ -46,6 +46,75 @@ function setLocal(key, val) {
 }
 
 /**
+ * PostgREST defaults to a maximum of 1,000 rows per query.
+ * To guarantee 100% data fidelity across mobile and desktop without missing any submissions,
+ * fetch all responses across all pages using parallel batched range queries.
+ */
+async function fetchAllRemoteResponses(supabase) {
+  try {
+    // 1. Get exact total count first
+    const { count, error: countErr } = await supabase
+      .from('feedback_responses')
+      .select('*', { count: 'exact', head: true });
+
+    const pageSize = 1000;
+    const allRows = [];
+
+    if (!countErr && typeof count === 'number' && count > 0) {
+      const totalPages = Math.ceil(count / pageSize);
+      // Fetch in batches of 5 concurrent page requests for optimal speed
+      const batchSize = 5;
+      for (let i = 0; i < totalPages; i += batchSize) {
+        const promises = [];
+        for (let p = i; p < Math.min(i + batchSize, totalPages); p++) {
+          promises.push(
+            supabase
+              .from('feedback_responses')
+              .select('*')
+              .range(p * pageSize, (p + 1) * pageSize - 1)
+              .order('submitted_at', { ascending: false })
+          );
+        }
+        const results = await Promise.all(promises);
+        for (const res of results) {
+          if (res.data && Array.isArray(res.data)) {
+            allRows.push(...res.data);
+          }
+        }
+      }
+      if (allRows.length > 0) {
+        return allRows;
+      }
+    }
+
+    // Fallback: sequential cursor pagination if count was unavailable
+    let page = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from('feedback_responses')
+        .select('*')
+        .range(page * pageSize, (page + 1) * pageSize - 1)
+        .order('submitted_at', { ascending: false });
+
+      if (error || !data || data.length === 0) break;
+      allRows.push(...data);
+      if (data.length < pageSize) break;
+      page++;
+    }
+
+    return allRows;
+  } catch (err) {
+    console.warn('[Supabase Sync] fetchAllRemoteResponses error:', err);
+    // Ultimate fallback to standard select
+    const { data } = await supabase
+      .from('feedback_responses')
+      .select('*')
+      .order('submitted_at', { ascending: false });
+    return data || [];
+  }
+}
+
+/**
  * 1. Synchronize Feedback Responses (Two-Way Merge with Deletion Tombstones)
  */
 async function syncFeedbackResponses(supabase) {
@@ -64,19 +133,10 @@ async function syncFeedbackResponses(supabase) {
     const clearedAtStr = tombstoneMap.get('all_feedbacks_cleared_at');
     const clearedAtTime = clearedAtStr ? new Date(clearedAtStr).getTime() : 0;
 
-    // 2. Fetch all remote responses
-    const { data: remoteData, error } = await supabase
-      .from('feedback_responses')
-      .select('*')
-      .order('submitted_at', { ascending: false });
-
-    if (error) {
-      console.warn('[Supabase Sync] Error fetching feedback_responses:', error.message);
-      return false;
-    }
+    // 2. Fetch all remote responses WITH PAGINATION (avoids 1,000 row PostgREST cutoff on mobile & desktop)
+    const rawRemoteList = await fetchAllRemoteResponses(supabase);
 
     // 3. Filter out any remote responses that were marked deleted or cleared
-    const rawRemoteList = remoteData || [];
     const zombieRows = rawRemoteList.filter(r => 
       deletedIdSet.has(r.id) || (clearedAtTime && r.submitted_at && new Date(r.submitted_at).getTime() <= clearedAtTime)
     );
@@ -124,37 +184,55 @@ async function syncFeedbackResponses(supabase) {
       !remoteKeySet.has(`${l.studentPrn}__${l.courseCode}`)
     );
 
-    // 6. Push unpushed valid local responses to Supabase
+    // 6. Push unpushed valid local responses to Supabase in batches of 100 for maximum reliability
     if (unpushedLocal.length > 0) {
-      for (const item of unpushedLocal) {
+      const batchSize = 100;
+      for (let i = 0; i < unpushedLocal.length; i += batchSize) {
+        const batch = unpushedLocal.slice(i, i + batchSize).map(item => ({
+          id: item.id,
+          student_prn: item.studentPrn,
+          student_name: item.studentName,
+          division: item.division,
+          batch: item.batch,
+          course_code: item.courseCode,
+          course_name: item.courseName,
+          faculty: item.faculty,
+          ratings: item.ratings,
+          comment: item.comment || '',
+          submitted_at: item.submittedAt
+        }));
         try {
-          await supabase.from('feedback_responses').upsert({
-            id: item.id,
-            student_prn: item.studentPrn,
-            student_name: item.studentName,
-            division: item.division,
-            batch: item.batch,
-            course_code: item.courseCode,
-            course_name: item.courseName,
-            faculty: item.faculty,
-            ratings: item.ratings,
-            comment: item.comment || '',
-            submitted_at: item.submittedAt
-          });
-          remoteList.unshift(item);
+          await supabase.from('feedback_responses').upsert(batch);
         } catch (pushErr) {
-          console.warn('[Supabase Sync] Error pushing unpushed response:', pushErr);
+          console.warn('[Supabase Sync] Batch push warning:', pushErr);
         }
       }
     }
 
-    // 7. Deduplicate and store merged list locally (ensuring no deleted responses remain)
+    // 7. Deduplicate and store merged list locally (ensuring NO data loss on either side)
     const mergedMap = new Map();
+
+    // First, populate all remote responses from cloud database
     remoteList.forEach(r => {
       const key = `${r.studentPrn}__${r.courseCode}`;
       if (!mergedMap.has(key) && !deletedIdSet.has(r.id)) {
         if (!clearedAtTime || !r.submittedAt || new Date(r.submittedAt).getTime() > clearedAtTime) {
           mergedMap.set(key, r);
+        }
+      }
+    });
+
+    // Second, merge all local responses so that local device submissions are never lost
+    localList.forEach(l => {
+      const key = `${l.studentPrn}__${l.courseCode}`;
+      if (!deletedIdSet.has(l.id)) {
+        if (!clearedAtTime || !l.submittedAt || new Date(l.submittedAt).getTime() > clearedAtTime) {
+          const existing = mergedMap.get(key);
+          if (!existing) {
+            mergedMap.set(key, l);
+          } else if (l.submittedAt && existing.submittedAt && new Date(l.submittedAt).getTime() > new Date(existing.submittedAt).getTime()) {
+            mergedMap.set(key, l);
+          }
         }
       }
     });

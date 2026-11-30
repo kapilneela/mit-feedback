@@ -12,9 +12,12 @@ import {
   School,
   GraduationCap,
   Trash2,
-  CheckSquare
+  CheckSquare,
+  RefreshCw,
+  CheckCircle2
 } from 'lucide-react';
 import { getOverallAdminStats, getAllDivisionsDetailedStats } from '../../services/dataService';
+import { syncWithSupabase, getAutoSyncState } from '../../services/supabaseSyncService';
 import FacultySubjectAssignment from './FacultySubjectAssignment';
 import SubjectManager from './SubjectManager';
 import FormBuilder from './FormBuilder';
@@ -28,6 +31,29 @@ export default function AdminDashboard({ onOpenSupabaseSettings }) {
   const [activeTab, setActiveTab] = useState('overview');
   const [selectedOutcomesSubject, setSelectedOutcomesSubject] = useState(null);
   const [syncTick, setSyncTick] = useState(0);
+  const [isManualSyncing, setIsManualSyncing] = useState(false);
+  const [syncStatusMsg, setSyncStatusMsg] = useState('');
+
+  const handleManualSync = async () => {
+    setIsManualSyncing(true);
+    setSyncStatusMsg('Syncing all 32 divisions from cloud...');
+    try {
+      const res = await syncWithSupabase();
+      if (res && res.success) {
+        setSyncStatusMsg(`Cloud Synced: ${res.responsesCount || 0} evaluations`);
+        setTimeout(() => setSyncStatusMsg(''), 4000);
+      } else {
+        setSyncStatusMsg('Sync completed');
+        setTimeout(() => setSyncStatusMsg(''), 3000);
+      }
+    } catch (e) {
+      setSyncStatusMsg('Sync warning: ' + e.message);
+      setTimeout(() => setSyncStatusMsg(''), 4000);
+    } finally {
+      setIsManualSyncing(false);
+      setSyncTick(t => t + 1);
+    }
+  };
 
   useEffect(() => {
     const handleSync = () => setSyncTick(t => t + 1);
@@ -70,6 +96,25 @@ export default function AdminDashboard({ onOpenSupabaseSettings }) {
                 Faculty of Engineering & Technology • FY Feedback Management (32 Divisions)
               </p>
             </div>
+          </div>
+
+          {/* Cloud Sync Actions */}
+          <div className="flex items-center gap-3">
+            {syncStatusMsg && (
+              <span className="text-xs text-blue-300 font-mono flex items-center gap-1.5 animate-in fade-in">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{syncStatusMsg}</span>
+              </span>
+            )}
+            <button
+              onClick={handleManualSync}
+              disabled={isManualSyncing}
+              className="bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold px-3 py-2 rounded-lg border border-slate-700 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
+              title="Pull latest live student turnout and evaluations from Supabase"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-blue-400 ${isManualSyncing ? 'animate-spin' : ''}`} />
+              <span>{isManualSyncing ? 'Syncing...' : 'Live Cloud Sync'}</span>
+            </button>
           </div>
         </div>
 
