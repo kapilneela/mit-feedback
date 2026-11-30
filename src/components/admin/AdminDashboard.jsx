@@ -38,7 +38,7 @@ export default function AdminDashboard({ onOpenSupabaseSettings }) {
     setIsManualSyncing(true);
     setSyncStatusMsg('Syncing all 32 divisions from cloud...');
     try {
-      const res = await syncWithSupabase();
+      const res = await syncWithSupabase(true);
       if (res && res.success) {
         setSyncStatusMsg(`Cloud Synced: ${res.responsesCount || 0} evaluations`);
         setTimeout(() => setSyncStatusMsg(''), 4000);

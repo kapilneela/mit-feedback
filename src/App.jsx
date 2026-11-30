@@ -11,13 +11,13 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [isSupabaseModalOpen, setIsSupabaseModalOpen] = useState(false);
 
-  // Initialize automatic Supabase synchronization (Realtime + Polling + Focus sync)
+  // Initialize automatic Supabase synchronization tailored to user role (egress bandwidth saver)
   useEffect(() => {
-    const cleanup = initAutoSyncWithSupabase();
+    const cleanup = initAutoSyncWithSupabase(currentUser);
     return () => {
       if (cleanup) cleanup();
     };
-  }, []);
+  }, [currentUser?.role, currentUser?.prn]);
 
   const handleLogout = () => {
     setCurrentUser(null);

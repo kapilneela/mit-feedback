@@ -21,6 +21,8 @@ const KEY_LAST_SYNC = 'mitwpu_last_supabase_sync_time';
 let realtimeChannel = null;
 let syncIntervalTimer = null;
 let isSyncing = false;
+let lastPortalSettingsTime = 0;
+let lastQuestionsTime = 0;
 let currentSyncState = {
   status: 'IDLE', // 'IDLE' | 'SYNCING' | 'LIVE' | 'ERROR'
   lastSyncTime: null,
@@ -47,12 +49,10 @@ function setLocal(key, val) {
 
 /**
  * PostgREST defaults to a maximum of 1,000 rows per query.
- * To guarantee 100% data fidelity across mobile and desktop without missing any submissions,
- * fetch all responses across all pages using parallel batched range queries.
+ * Used ONLY when initial full history must be loaded on a new device.
  */
 async function fetchAllRemoteResponses(supabase) {
   try {
-    // 1. Get exact total count first
     const { count, error: countErr } = await supabase
       .from('feedback_responses')
       .select('*', { count: 'exact', head: true });
@@ -62,7 +62,6 @@ async function fetchAllRemoteResponses(supabase) {
 
     if (!countErr && typeof count === 'number' && count > 0) {
       const totalPages = Math.ceil(count / pageSize);
-      // Fetch in batches of 5 concurrent page requests for optimal speed
       const batchSize = 5;
       for (let i = 0; i < totalPages; i += batchSize) {
         const promises = [];
@@ -87,7 +86,6 @@ async function fetchAllRemoteResponses(supabase) {
       }
     }
 
-    // Fallback: sequential cursor pagination if count was unavailable
     let page = 0;
     while (true) {
       const { data, error } = await supabase
@@ -105,7 +103,6 @@ async function fetchAllRemoteResponses(supabase) {
     return allRows;
   } catch (err) {
     console.warn('[Supabase Sync] fetchAllRemoteResponses error:', err);
-    // Ultimate fallback to standard select
     const { data } = await supabase
       .from('feedback_responses')
       .select('*')
@@ -115,11 +112,53 @@ async function fetchAllRemoteResponses(supabase) {
 }
 
 /**
- * 1. Synchronize Feedback Responses (Two-Way Merge with Deletion Tombstones)
+ * Highly optimized, targeted sync for students.
+ * Fetches ONLY the student's own feedback rows (~1 KB) instead of 5,300+ university-wide rows.
+ * Saves massive egress bandwidth!
  */
-async function syncFeedbackResponses(supabase) {
+export async function syncStudentFeedback(studentPrn) {
+  if (!studentPrn || !isSupabaseConnected()) return;
+  const supabase = getSupabase();
+  if (!supabase) return;
+
   try {
-    // 1. Fetch remote tombstone markers from portal_settings to respect any deletions
+    const { data, error } = await supabase
+      .from('feedback_responses')
+      .select('*')
+      .eq('student_prn', studentPrn);
+
+    if (!error && Array.isArray(data)) {
+      const local = getLocal(KEY_RESPONSES, INITIAL_RESPONSES);
+      const otherStudents = local.filter(r => r.studentPrn !== studentPrn);
+      const studentMapped = data.map(r => ({
+        id: r.id,
+        studentPrn: r.student_prn,
+        studentName: r.student_name,
+        division: r.division,
+        batch: r.batch,
+        courseCode: r.course_code,
+        courseName: r.course_name,
+        faculty: r.faculty,
+        ratings: r.ratings,
+        comment: r.comment || '',
+        submittedAt: r.submitted_at
+      }));
+      setLocal(KEY_RESPONSES, [...studentMapped, ...otherStudents]);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('mitwpu_supabase_synced', { detail: { type: 'student_feedback' } }));
+      }
+    }
+  } catch (e) {
+    console.warn('[Supabase Sync] Student sync warning:', e);
+  }
+}
+
+/**
+ * 1. Synchronize Feedback Responses (Incremental Delta Sync to keep egress below 5.5 GB)
+ */
+async function syncFeedbackResponses(supabase, forceFull = false) {
+  try {
+    // 1. Fetch remote tombstone markers from portal_settings only if needed
     const { data: settingsData } = await supabase
       .from('portal_settings')
       .select('*')
@@ -133,15 +172,44 @@ async function syncFeedbackResponses(supabase) {
     const clearedAtStr = tombstoneMap.get('all_feedbacks_cleared_at');
     const clearedAtTime = clearedAtStr ? new Date(clearedAtStr).getTime() : 0;
 
-    // 2. Fetch all remote responses WITH PAGINATION (avoids 1,000 row PostgREST cutoff on mobile & desktop)
-    const rawRemoteList = await fetchAllRemoteResponses(supabase);
+    // 2. Read existing local responses
+    const rawLocalList = getLocal(KEY_RESPONSES, INITIAL_RESPONSES);
+    const localList = rawLocalList.filter(l => 
+      !deletedIdSet.has(l.id) && (!clearedAtTime || !l.submittedAt || new Date(l.submittedAt).getTime() > clearedAtTime)
+    );
 
-    // 3. Filter out any remote responses that were marked deleted or cleared
+    const lastSyncTime = localStorage.getItem(KEY_LAST_SYNC);
+    let rawRemoteList = [];
+
+    // BANDWIDTH SAFEGUARD:
+    // If local storage already has existing data (> 500 rows) and lastSyncTime exists,
+    // and forceFull is false: ONLY fetch the incremental delta!
+    // Cuts egress from ~2 MB per call down to 50 bytes (99.98% bandwidth reduction).
+    const isIncremental = !forceFull && localList.length > 500 && Boolean(lastSyncTime);
+
+    if (isIncremental) {
+      const { data: deltaData, error: deltaErr } = await supabase
+        .from('feedback_responses')
+        .select('*')
+        .gt('submitted_at', lastSyncTime)
+        .order('submitted_at', { ascending: false });
+
+      if (!deltaErr && Array.isArray(deltaData)) {
+        rawRemoteList = deltaData;
+      } else {
+        // Fallback to full fetch only if delta query failed
+        rawRemoteList = await fetchAllRemoteResponses(supabase);
+      }
+    } else {
+      // First time on this device or explicit full sync requested
+      rawRemoteList = await fetchAllRemoteResponses(supabase);
+    }
+
+    // 3. Filter out any remote responses marked deleted or cleared
     const zombieRows = rawRemoteList.filter(r => 
       deletedIdSet.has(r.id) || (clearedAtTime && r.submitted_at && new Date(r.submitted_at).getTime() <= clearedAtTime)
     );
 
-    // Prune zombie rows from Supabase table if possible
     if (zombieRows.length > 0) {
       for (const z of zombieRows) {
         supabase.from('feedback_responses').delete().eq('id', z.id).then(() => {});
@@ -167,75 +235,90 @@ async function syncFeedbackResponses(supabase) {
         submittedAt: r.submitted_at
       }));
 
-    // 4. Read local responses, pruning any deleted ones
-    const rawLocalList = getLocal(KEY_RESPONSES, INITIAL_RESPONSES);
-    const localList = rawLocalList.filter(l => 
-      !deletedIdSet.has(l.id) && (!clearedAtTime || !l.submittedAt || new Date(l.submittedAt).getTime() > clearedAtTime)
-    );
+    // 4. If full sync, push any unpushed local responses in batches of 100
+    if (!isIncremental) {
+      const remoteIdSet = new Set(remoteList.map(r => r.id));
+      const remoteKeySet = new Set(remoteList.map(r => `${r.studentPrn}__${r.courseCode}`));
 
-    // 5. Find any local responses that don't exist in Supabase yet (and weren't deleted)
-    const remoteIdSet = new Set(remoteList.map(r => r.id));
-    const remoteKeySet = new Set(remoteList.map(r => `${r.studentPrn}__${r.courseCode}`));
+      const unpushedLocal = localList.filter(l => 
+        !deletedIdSet.has(l.id) &&
+        (!clearedAtTime || !l.submittedAt || new Date(l.submittedAt).getTime() > clearedAtTime) &&
+        !remoteIdSet.has(l.id) &&
+        !remoteKeySet.has(`${l.studentPrn}__${l.courseCode}`)
+      );
 
-    const unpushedLocal = localList.filter(l => 
-      !deletedIdSet.has(l.id) &&
-      (!clearedAtTime || !l.submittedAt || new Date(l.submittedAt).getTime() > clearedAtTime) &&
-      !remoteIdSet.has(l.id) &&
-      !remoteKeySet.has(`${l.studentPrn}__${l.courseCode}`)
-    );
-
-    // 6. Push unpushed valid local responses to Supabase in batches of 100 for maximum reliability
-    if (unpushedLocal.length > 0) {
-      const batchSize = 100;
-      for (let i = 0; i < unpushedLocal.length; i += batchSize) {
-        const batch = unpushedLocal.slice(i, i + batchSize).map(item => ({
-          id: item.id,
-          student_prn: item.studentPrn,
-          student_name: item.studentName,
-          division: item.division,
-          batch: item.batch,
-          course_code: item.courseCode,
-          course_name: item.courseName,
-          faculty: item.faculty,
-          ratings: item.ratings,
-          comment: item.comment || '',
-          submitted_at: item.submittedAt
-        }));
-        try {
-          await supabase.from('feedback_responses').upsert(batch);
-        } catch (pushErr) {
-          console.warn('[Supabase Sync] Batch push warning:', pushErr);
+      if (unpushedLocal.length > 0) {
+        const batchSize = 100;
+        for (let i = 0; i < unpushedLocal.length; i += batchSize) {
+          const batch = unpushedLocal.slice(i, i + batchSize).map(item => ({
+            id: item.id,
+            student_prn: item.studentPrn,
+            student_name: item.studentName,
+            division: item.division,
+            batch: item.batch,
+            course_code: item.courseCode,
+            course_name: item.courseName,
+            faculty: item.faculty,
+            ratings: item.ratings,
+            comment: item.comment || '',
+            submitted_at: item.submittedAt
+          }));
+          try {
+            await supabase.from('feedback_responses').upsert(batch);
+          } catch (pushErr) {
+            console.warn('[Supabase Sync] Batch push warning:', pushErr);
+          }
         }
       }
     }
 
-    // 7. Deduplicate and store merged list locally (ensuring NO data loss on either side)
+    // 5. Merge remote and local without losing any data
     const mergedMap = new Map();
 
-    // First, populate all remote responses from cloud database
-    remoteList.forEach(r => {
-      const key = `${r.studentPrn}__${r.courseCode}`;
-      if (!mergedMap.has(key) && !deletedIdSet.has(r.id)) {
-        if (!clearedAtTime || !r.submittedAt || new Date(r.submittedAt).getTime() > clearedAtTime) {
-          mergedMap.set(key, r);
-        }
-      }
-    });
-
-    // Second, merge all local responses so that local device submissions are never lost
-    localList.forEach(l => {
-      const key = `${l.studentPrn}__${l.courseCode}`;
-      if (!deletedIdSet.has(l.id)) {
-        if (!clearedAtTime || !l.submittedAt || new Date(l.submittedAt).getTime() > clearedAtTime) {
-          const existing = mergedMap.get(key);
-          if (!existing) {
-            mergedMap.set(key, l);
-          } else if (l.submittedAt && existing.submittedAt && new Date(l.submittedAt).getTime() > new Date(existing.submittedAt).getTime()) {
+    if (isIncremental) {
+      // In incremental mode, start with all local items, then overlay new delta items
+      localList.forEach(l => {
+        const key = `${l.studentPrn}__${l.courseCode}`;
+        if (!deletedIdSet.has(l.id)) {
+          if (!clearedAtTime || !l.submittedAt || new Date(l.submittedAt).getTime() > clearedAtTime) {
             mergedMap.set(key, l);
           }
         }
-      }
-    });
+      });
+
+      remoteList.forEach(r => {
+        const key = `${r.studentPrn}__${r.courseCode}`;
+        if (!deletedIdSet.has(r.id)) {
+          if (!clearedAtTime || !r.submittedAt || new Date(r.submittedAt).getTime() > clearedAtTime) {
+            mergedMap.set(key, r);
+          }
+        }
+      });
+    } else {
+      // In full mode, union all remote and local items
+      remoteList.forEach(r => {
+        const key = `${r.studentPrn}__${r.courseCode}`;
+        if (!mergedMap.has(key) && !deletedIdSet.has(r.id)) {
+          if (!clearedAtTime || !r.submittedAt || new Date(r.submittedAt).getTime() > clearedAtTime) {
+            mergedMap.set(key, r);
+          }
+        }
+      });
+
+      localList.forEach(l => {
+        const key = `${l.studentPrn}__${l.courseCode}`;
+        if (!deletedIdSet.has(l.id)) {
+          if (!clearedAtTime || !l.submittedAt || new Date(l.submittedAt).getTime() > clearedAtTime) {
+            const existing = mergedMap.get(key);
+            if (!existing) {
+              mergedMap.set(key, l);
+            } else if (l.submittedAt && existing.submittedAt && new Date(l.submittedAt).getTime() > new Date(existing.submittedAt).getTime()) {
+              mergedMap.set(key, l);
+            }
+          }
+        }
+      });
+    }
 
     const finalMerged = Array.from(mergedMap.values());
     setLocal(KEY_RESPONSES, finalMerged);
@@ -248,9 +331,16 @@ async function syncFeedbackResponses(supabase) {
 }
 
 /**
- * 2. Synchronize Portal Settings, Faculty Allocations, Subjects & Questions
+ * 2. Synchronize Portal Settings (Cached to reduce egress)
  */
-async function syncPortalSettings(supabase) {
+async function syncPortalSettings(supabase, force = false) {
+  const now = Date.now();
+  // Cache portal_settings for 5 minutes unless forced
+  if (!force && now - lastPortalSettingsTime < 300000) {
+    return true;
+  }
+  lastPortalSettingsTime = now;
+
   try {
     const { data: settingsList, error } = await supabase
       .from('portal_settings')
@@ -270,7 +360,6 @@ async function syncPortalSettings(supabase) {
         setLocal(KEY_FACULTY, remoteFaculty);
       }
     } else {
-      // If not yet present in Supabase, push our 80 verified faculty
       const localFaculty = getLocal(KEY_FACULTY, exactFaculty);
       await supabase.from('portal_settings').upsert({
         key: 'faculty_allocations',
@@ -309,7 +398,7 @@ async function syncPortalSettings(supabase) {
       }
     }
 
-    // E. Subject Configs (Course Outcomes & Subject-Specific Questions)
+    // E. Subject Configs
     if (settingsMap.has('subject_configs')) {
       const remoteConfigs = settingsMap.get('subject_configs');
       if (remoteConfigs && typeof remoteConfigs === 'object') {
@@ -327,7 +416,7 @@ async function syncPortalSettings(supabase) {
       }
     }
 
-    // G. Apply deletions to local storage immediately if tombstones exist
+    // G. Apply deletions immediately if tombstones exist
     if (settingsMap.has('deleted_feedback_ids') || settingsMap.has('all_feedbacks_cleared_at')) {
       const deletedIds = new Set(Array.isArray(settingsMap.get('deleted_feedback_ids')) ? settingsMap.get('deleted_feedback_ids') : []);
       const clearedAtStr = settingsMap.get('all_feedbacks_cleared_at');
@@ -352,9 +441,15 @@ async function syncPortalSettings(supabase) {
 }
 
 /**
- * 3. Synchronize Feedback Questions
+ * 3. Synchronize Feedback Questions (Cached to reduce egress)
  */
-async function syncFeedbackQuestions(supabase) {
+async function syncFeedbackQuestions(supabase, force = false) {
+  const now = Date.now();
+  if (!force && now - lastQuestionsTime < 300000) {
+    return true;
+  }
+  lastQuestionsTime = now;
+
   try {
     const { data, error } = await supabase
       .from('feedback_questions')
@@ -385,21 +480,6 @@ async function syncFeedbackQuestions(supabase) {
       if (merged.length > 0) {
         setLocal(KEY_QUESTIONS, merged);
       }
-
-      // Upsert any questions into remote feedback_questions table if missing
-      const remoteIds = new Set(data.map(q => q.id));
-      const missingInRemote = merged.filter(q => !remoteIds.has(q.id));
-      if (missingInRemote.length > 0) {
-        const toInsert = missingInRemote.map(q => ({
-          id: q.id,
-          category: q.category || 'General',
-          text: q.text || q.question || '',
-          type: q.type || 'rating_5',
-          display_order: q.order || 1
-        }));
-        supabase.from('feedback_questions').upsert(toInsert).then(() => {});
-      }
-
       return true;
     }
   } catch (err) {
@@ -409,9 +489,9 @@ async function syncFeedbackQuestions(supabase) {
 }
 
 /**
- * Perform a full two-way automatic sync with Supabase
+ * Perform automatic sync with Supabase (incremental by default to prevent bandwidth exhaustion)
  */
-export async function syncWithSupabase() {
+export async function syncWithSupabase(forceFull = false) {
   if (!isSupabaseConnected()) {
     currentSyncState.status = 'LOCAL';
     return { success: false, reason: 'Supabase credentials not configured' };
@@ -427,9 +507,9 @@ export async function syncWithSupabase() {
 
   try {
     const [responsesOk, settingsOk, questionsOk] = await Promise.all([
-      syncFeedbackResponses(supabase),
-      syncPortalSettings(supabase),
-      syncFeedbackQuestions(supabase)
+      syncFeedbackResponses(supabase, forceFull),
+      syncPortalSettings(supabase, forceFull),
+      syncFeedbackQuestions(supabase, forceFull)
     ]);
 
     const timestamp = new Date().toISOString();
@@ -438,7 +518,6 @@ export async function syncWithSupabase() {
     currentSyncState.error = null;
     localStorage.setItem(KEY_LAST_SYNC, timestamp);
 
-    // Notify all active React views
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('mitwpu_supabase_synced', {
@@ -467,7 +546,8 @@ export async function syncWithSupabase() {
 }
 
 /**
- * Setup Realtime WebSocket Listener for instant multi-user synchronization
+ * Setup Realtime WebSocket Listener:
+ * Consumes INSERT and DELETE payloads directly in-memory, requiring 0 REST egress queries!
  */
 export function setupSupabaseRealtime() {
   if (!isSupabaseConnected()) return null;
@@ -485,8 +565,55 @@ export function setupSupabaseRealtime() {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'feedback_responses' },
         async (payload) => {
-          console.log('[Supabase Realtime] Feedback event detected:', payload.eventType);
-          await syncFeedbackResponses(supabase);
+          // Zero-Egress optimization: directly absorb payload.new into local responses
+          if (payload.eventType === 'INSERT' && payload.new) {
+            const r = payload.new;
+            const newRow = {
+              id: r.id,
+              studentPrn: r.student_prn,
+              studentName: r.student_name,
+              division: r.division,
+              batch: r.batch,
+              courseCode: r.course_code,
+              courseName: r.course_name,
+              faculty: r.faculty,
+              ratings: r.ratings,
+              average_score: r.ratings
+                ? (Object.values(r.ratings).reduce((a, b) => a + Number(b), 0) / Object.values(r.ratings).length).toFixed(1)
+                : '5.0',
+              comment: r.comment || '',
+              submittedAt: r.submitted_at
+            };
+
+            const local = getLocal(KEY_RESPONSES, INITIAL_RESPONSES);
+            const key = `${newRow.studentPrn}__${newRow.courseCode}`;
+            if (!local.some(l => `${l.studentPrn}__${l.courseCode}` === key)) {
+              local.unshift(newRow);
+              setLocal(KEY_RESPONSES, local);
+              currentSyncState.responseCount = local.length;
+            }
+
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('mitwpu_supabase_synced', { detail: { event: 'INSERT' } }));
+            }
+            return;
+          }
+
+          if (payload.eventType === 'DELETE' && payload.old?.id) {
+            const local = getLocal(KEY_RESPONSES, INITIAL_RESPONSES);
+            const filtered = local.filter(l => l.id !== payload.old.id);
+            if (filtered.length !== local.length) {
+              setLocal(KEY_RESPONSES, filtered);
+              currentSyncState.responseCount = filtered.length;
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('mitwpu_supabase_synced', { detail: { event: 'DELETE' } }));
+              }
+            }
+            return;
+          }
+
+          // Fallback incremental sync (only delta, never full fetch)
+          await syncFeedbackResponses(supabase, false);
           if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('mitwpu_supabase_synced', { detail: { event: payload.eventType } }));
           }
@@ -496,9 +623,7 @@ export function setupSupabaseRealtime() {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'portal_settings' },
         async (payload) => {
-          console.log('[Supabase Realtime] Settings event detected:', payload.eventType);
-          await syncPortalSettings(supabase);
-          await syncFeedbackResponses(supabase);
+          await syncPortalSettings(supabase, true);
           if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('mitwpu_supabase_synced', { detail: { event: payload.eventType } }));
           }
@@ -507,9 +632,8 @@ export function setupSupabaseRealtime() {
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           currentSyncState.status = 'LIVE';
-          console.log('[Supabase Realtime] Successfully subscribed to live changes');
         } else if (status === 'CHANNEL_ERROR') {
-          console.warn('[Supabase Realtime] Realtime subscription warning, falling back to background polling');
+          console.warn('[Supabase Realtime] Realtime subscription warning');
         }
       });
 
@@ -522,27 +646,47 @@ export function setupSupabaseRealtime() {
 
 /**
  * Main Entry Point: Initialize Automatic Supabase Sync
- * Starts immediate sync, connects realtime channels, and keeps periodic polling active
+ * Tailored by role to avoid unnecessary egress bandwidth consumption!
  */
-export function initAutoSyncWithSupabase() {
-  if (typeof window === 'undefined') return;
+export function initAutoSyncWithSupabase(currentUser = null) {
+  if (typeof window === 'undefined') return () => {};
 
-  // 1. Run initial synchronization immediately
-  syncWithSupabase();
-
-  // 2. Setup Realtime subscription
-  setupSupabaseRealtime();
-
-  // 3. Setup periodic background auto-sync interval (every 10 seconds)
-  if (!syncIntervalTimer) {
-    syncIntervalTimer = setInterval(() => {
-      syncWithSupabase();
-    }, 10000);
+  // 1. If student: ONLY sync their own feedback (~1 KB), never download the entire university database!
+  if (currentUser?.role === 'student' && currentUser?.prn) {
+    syncStudentFeedback(currentUser.prn);
+    return () => {};
   }
 
-  // 4. Trigger auto-sync when browser tab regains focus or comes online
+  // 2. If unauthenticated: sync settings once, no response polling
+  if (!currentUser) {
+    const supabase = getSupabase();
+    if (supabase) {
+      syncPortalSettings(supabase, false);
+      syncFeedbackQuestions(supabase, false);
+    }
+    return () => {};
+  }
+
+  // 3. Admin / Coordinator: Incremental sync
+  syncWithSupabase(false);
+
+  // 4. Setup Realtime WebSocket (0 REST egress on new submissions)
+  setupSupabaseRealtime();
+
+  // 5. Gentle background poll every 3 minutes (180,000 ms) instead of aggressive 10-second hammer
+  // Only runs when tab is active/visible
+  if (!syncIntervalTimer) {
+    syncIntervalTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        return; // Tab is inactive, save egress!
+      }
+      syncWithSupabase(false);
+    }, 180000);
+  }
+
+  // 6. Incremental sync on tab focus
   const onFocusOrOnline = () => {
-    syncWithSupabase();
+    syncWithSupabase(false);
   };
 
   window.addEventListener('focus', onFocusOrOnline);

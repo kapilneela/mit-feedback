@@ -1516,6 +1516,7 @@ export function syncFacultyListToSupabase(facultyList) {
 // 7. Auto-Sync Re-exports
 export {
   syncWithSupabase,
+  syncStudentFeedback,
   initAutoSyncWithSupabase,
   getAutoSyncState,
   setupSupabaseRealtime
